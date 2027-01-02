@@ -265,3 +265,16 @@ unchanged.
 
 ## Repository size
 
+A fresh clone of `main` (`git clone --no-local --single-branch`) measures:
+
+| | Bytes |
+| --- | ---: |
+| Git pack | 4,256,768 |
+| `.git` directory | 4,875,356 |
+| Working tree, without `.git` | 9,042,901 |
+| Day files in the pack | 3,203,495 |
+| Trees in the pack | 215,952 |
+
+Git compresses each day file on its own with zlib, so the day files take
+3.2 MB in the pack, against 7.8 MB as files and 2.5 MB as one `xz` stream.
+The working tree also holds the tools, the tests, the keys and the inputs.
