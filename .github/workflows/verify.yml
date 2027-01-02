@@ -1,0 +1,39 @@
+name: verify
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    # Ubuntu 26.04: OpenSSL 3.5 with ML-DSA and SLH-DSA.
+    container: mcr.microsoft.com/dotnet/sdk:10.0-resolute
+    steps:
+      - name: Install Python
+        run: apt-get update -qq && apt-get install -y -qq --no-install-recommends python3
+
+      # actions/checkout does not support SHA-256 repositories.
+      - name: Clone
+        run: |
+          git clone --quiet "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" repo
+          git -C repo checkout --quiet --detach "$GITHUB_SHA"
+
+      - name: Unit and tamper tests
+        working-directory: repo
+        run: dotnet test tests/Commons.Tests
+
+      - name: Verify the commons (C#)
+        working-directory: repo
+        run: |
+          dotnet build tools/commons -c Release
+          dotnet tools/commons/bin/Release/net10.0/commons.dll verify
+          dotnet tools/commons/bin/Release/net10.0/commons.dll verify-history
+
+      - name: Verify the commons (Python)
+        working-directory: repo
+        run: python3 tools/verify.py

@@ -1,0 +1,65 @@
+name: daily
+
+# Appends one signed day per commit through the last complete UTC day and pushes
+# fast-forward to main. History is append-only: clones can always `git pull`.
+on:
+  schedule:
+    - cron: "0 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: daily
+  cancel-in-progress: false
+
+jobs:
+  daily:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    # Ubuntu 26.04: OpenSSL 3.5 with ML-DSA and SLH-DSA.
+    container: mcr.microsoft.com/dotnet/sdk:10.0-resolute
+    steps:
+      - name: Install Python
+        run: apt-get update -qq && apt-get install -y -qq --no-install-recommends python3
+
+      # actions/checkout does not support SHA-256 repositories.
+      - name: Clone
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git clone --quiet "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}" repo
+          git -C repo config user.name "github-actions[bot]"
+          git -C repo config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      # The pinned IDs stay out of the repository; the secret is the gzipped, base64 list.
+      - name: Restore the pinned package list
+        working-directory: repo
+        env:
+          PINNED_PACKAGES: ${{ secrets.PINNED_PACKAGES }}
+        run: |
+          mkdir -p cache
+          printf '%s' "$PINNED_PACKAGES" | base64 -d | gunzip > cache/top-packages.tsv
+
+      - name: Build
+        working-directory: repo
+        run: dotnet build tools/commons -c Release
+
+      - name: Append days
+        working-directory: repo
+        run: dotnet tools/commons/bin/Release/net10.0/commons.dll daily
+
+      - name: Verify (C#)
+        working-directory: repo
+        run: |
+          dotnet tools/commons/bin/Release/net10.0/commons.dll verify
+          dotnet tools/commons/bin/Release/net10.0/commons.dll verify-history
+
+      - name: Verify (Python)
+        working-directory: repo
+        run: python3 tools/verify.py
+
+      - name: Push
+        working-directory: repo
+        run: git push --quiet origin HEAD:main
